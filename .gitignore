@@ -1,0 +1,9 @@
+node_modules/
+.next/
+out/
+dist/
+*.tsbuildinfo
+.env*
+.sites-runtime/
+.DS_Store
+next-env.d.ts
