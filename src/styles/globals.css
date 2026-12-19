@@ -232,3 +232,21 @@ footer {border-top:1px solid var(--line);padding-block:28px}
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after {animation:none!important;transition:none!important;scroll-behavior:auto!important}
 }
+
+/* Formularios privados y agenda móvil */
+.management {min-width:0;overflow-wrap:anywhere}
+.management .entry {min-width:0;background:#1c1c1c;border:1px solid #343434;border-radius:12px;padding:16px;margin:14px 0}
+.management .entry p {color:#ccc;font-size:.92rem;margin-top:7px}
+.management .pair {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}
+.management label {display:block;min-width:0;margin:10px 0;font-size:.9rem;color:#ddd}
+.management input:not([type=checkbox]),.management select {display:block;min-width:0;width:100%;max-width:100%;height:48px;margin:6px 0 0;border-radius:9px;border:1px solid #484848;padding:0 10px;background:#111;color:white;font-size:16px}
+.management input[type=checkbox] {vertical-align:middle;margin-right:6px;accent-color:white;width:21px;height:21px}
+.management summary {cursor:pointer;line-height:2.8rem}
+.management .tools {display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0}
+.management .tools button {font-size:.9rem;min-height:44px;border-radius:12px;padding:8px 12px;background:#262626;border:1px solid #484848}
+.management .tools button[aria-pressed=true],.management .tools .highlight {background:white;color:#111}
+.management .primary {width:100%}
+.management button:disabled {opacity:.55}
+.management details p {border-top:1px solid #444;padding:10px 0}
+.numbers:has(button:nth-child(5)) {flex-wrap:wrap}
+@media(max-width:355px){.management .pair {grid-template-columns:1fr}}

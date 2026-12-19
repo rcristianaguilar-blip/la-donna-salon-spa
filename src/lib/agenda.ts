@@ -51,7 +51,7 @@ export function slots(
   for (let time = business.open; time + duration <= business.close; time += business.interval) {
     const end = time + duration;
     const available = (day > now.date || (day === now.date && time >= now.time))
-      && !staff.blocked.some(([from, to]) => overlaps(time, end, from, to))
+      && !staff.blocked?.some(([from, to]) => overlaps(time, end, from, to))
       && !taken.some(b => overlaps(time, end, b.time, b.time + b.duration));
     result.push({ time, available });
   }
