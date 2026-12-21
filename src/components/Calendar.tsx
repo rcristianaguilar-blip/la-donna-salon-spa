@@ -14,6 +14,7 @@ interface Props {
   date: string;
   time: number | null;
   editId?: string;
+  token?: string;
   onDate: (date: string) => void;
   onTime: (time: number) => void;
 }
@@ -31,6 +32,7 @@ export function Calendar({
   date,
   time,
   editId,
+  token,
   onDate,
   onTime,
 }: Props) {
@@ -55,7 +57,7 @@ export function Calendar({
     async function refresh() {
       const n = ++request;
       try {
-        const rows = await week(staff.id, service.id, start, editId);
+        const rows = await week(staff.id, service.id, start, editId, token);
         if (active && n === request) setResult({ start, rows });
       } catch (e) {
         if (active && n === request)
@@ -72,7 +74,7 @@ export function Calendar({
       clearInterval(timer);
       window.removeEventListener("focus", refresh);
     };
-  }, [staff.id, service.id, start, editId, attempt]);
+  }, [staff.id, service.id, start, editId, token, attempt]);
   const times = date ? forDate(date) : [];
   const valid = times.some((s) => s.time === time && s.available);
   useEffect(() => onValid(valid), [valid, onValid]);

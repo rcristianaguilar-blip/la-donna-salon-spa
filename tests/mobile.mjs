@@ -1,6 +1,6 @@
 // La interfaz llama al SDK real. Se simulan Auth y el transporte REST sobre un PostgreSQL desechable.
-import { chromium, expect } from "@playwright/test";
-import { prepare, pool, sql, a, b, admin, rpc } from "./fixture.mjs";
+import { chromium } from "@playwright/test";
+import { prepare, pool, a, b, admin, rpc } from "./fixture.mjs";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
@@ -33,7 +33,9 @@ function session(id) {
 try {
   await prepare();
   browser = await chromium.launch({
-    channel: process.env.BROWSER_CHANNEL || "chrome",
+    ...(process.env.BROWSER_EXECUTABLE
+      ? { executablePath: process.env.BROWSER_EXECUTABLE }
+      : { channel: process.env.BROWSER_CHANNEL || "chrome" }),
     headless: true,
   });
   const ctx = await browser.newContext({
@@ -41,6 +43,7 @@ try {
     locale: "es-PE",
     isMobile: true,
     hasTouch: true,
+    permissions: ["clipboard-read", "clipboard-write"],
     reducedMotion: "reduce",
     timezoneId: "America/Lima",
   });
@@ -79,7 +82,7 @@ try {
     if (path === "/auth/v1/logout") return route.fulfill({ status: 204 });
     if (path === "/auth/v1/user" && user) return route.fulfill({ json: user });
     const match = path.match(
-      /^\/rest\/v1\/rpc\/ld_(catalog|slots|account|book|list|status|settings|manage)$/,
+      /^\/rest\/v1\/rpc\/ld_(catalog|slots|account|book|list|status|settings|manage|guest)$/,
     );
     if (!match) return route.abort();
     try {
@@ -129,33 +132,82 @@ try {
   await page.locator(".days button").nth(2).tap();
   await page.locator(".times button:enabled").first().tap();
   await tap("Continuar");
-  await login("a");
+  await page.locator("#name").waitFor();
+  assert.equal(await page.locator("input").count(), 2);
+  assert.equal(
+    await page.locator("input[type=email],input[type=password]").count(),
+    0,
+  );
   await page.locator("#name").fill("Cliente Alba");
   await page.locator("#phone").fill("999111222");
   await tap("Revisar mi cita");
   await fits();
   await tap("Confirmar cita");
   await visible("pendiente de confirmación");
-  assert.equal((await rpc(a, "list", {})).length, 1);
-  console.log("OK Flujo táctil y reserva real en PostgreSQL local");
+  await tap("Copiar enlace privado");
+  await visible("Enlace copiado");
+  const link = await page.evaluate(() => navigator.clipboard.readText());
+  assert.ok(
+    /^https:\/\/rcristianaguilar-blip\.github\.io\/la-donna-salon-spa\/#reserva=[a-f0-9]{64}$/.test(
+      link,
+    ),
+  );
+  const hash = new URL(link).hash;
+  const key = hash.split("=")[1];
+  const view = () => rpc(null, "guest", { action: "view", token: key });
+  assert.equal((await view()).client_name, "Cliente Alba");
+  assert.ok(
+    await page.evaluate(() => !localStorage.length && !sessionStorage.length),
+  );
+  console.log(
+    "OK Reserva táctil con nombre y celular, sin registro. Copia del enlace privado",
+  );
   await page.close();
   version++;
   await open();
   await tap("Reservas");
-  await login("a");
+  await visible("Consultar reserva");
+  assert.equal(await page.getByText("Cliente Alba").count(), 0);
+  await page.locator("input[placeholder^=https]").fill(link);
+  await tap("Consultar reserva");
   await visible("Cliente Alba");
   await fits();
-  await tap("Cerrar sesión");
-  await login("b");
-  await visible("No hay reservas para mostrar");
+  await tap("Cerrar reserva");
+  await visible("Consultar reserva");
   assert.equal(await page.getByText("Cliente Alba").count(), 0);
-  assert.equal(await page.getByText("Administración").count(), 0);
+  await page.close();
+  await open("#reserva=" + "0".repeat(64));
+  await visible("ya venció");
+  assert.equal(await page.getByText("Cliente Alba").count(), 0);
+  await page.close();
+  await open(hash);
+  await visible("Cliente Alba");
+  assert.ok(!page.url().includes("reserva="));
+  await tap("Reprogramar");
+  await tap("Continuar · 45 min");
+  await tap("Continuar con Profesional 1");
+  await page.locator(".times button:enabled").nth(1).tap();
+  await tap("Continuar");
+  await tap("Revisar mi cita");
+  await tap("Confirmar cambios");
+  await visible("pendiente de confirmación");
+  await tap("Ver enlace");
+  assert.ok((await page.locator("input[readonly]").inputValue()) === link);
+  assert.equal((await view()).revision, 2);
   console.log(
-    "OK Persistencia tras cierre, reapertura y cambio de CSS. Cliente B aislado",
+    "OK Enlace válido e inválido, datos aislados, cambio de CSS y reprogramación sin sesión",
   );
-  await tap("Cerrar sesión");
-  await login("admin");
+  await page.close();
+  await open();
+  await tap("Reservas");
   await tap("Administración");
+  await visible("Iniciar sesión");
+  assert.equal(await page.getByText("Crear cuenta").count(), 0);
+  await login("b");
+  await visible("no tiene acceso");
+  await tap("Cerrar sesión");
+  await tap("Administración");
+  await login("admin");
   await visible("Cliente Alba");
   await tap("Confirmar");
   await visible("Cita confirmada");
@@ -169,7 +221,7 @@ try {
   await tap("Confirmar cambios");
   await visible("Se guardó la reprogramación");
   await visible("Cliente Alba");
-  assert.equal((await rpc(a, "list", {}))[0].revision, 3);
+  assert.equal((await view()).revision, 4);
   await tap("Horarios");
   await visible("Lunes");
   await page.locator("summary").first().tap();
@@ -198,9 +250,16 @@ try {
     .getByRole("button", { name: "Reservas", exact: true })
     .tap();
   await visible("Cliente Alba");
+  await visible("Cliente Alba");
+  await tap("Cerrar sesión");
+  await visible("Consultar reserva");
+  await page.close();
+  await open(hash);
+  await visible("Cliente Alba");
   await tap("Cancelar cita");
-  await visible("Cita cancelada");
-  assert.equal((await rpc(a, "list", {}))[0].status, "cancelada");
+  await visible("cancelada");
+  assert.equal((await view()).status, "cancelada");
+  assert.equal(await page.getByText("Reprogramar").count(), 0);
   console.log(
     "OK Administración móvil, historial, confirmación, reprogramación, catálogo y cancelación",
   );
@@ -223,7 +282,10 @@ try {
   assert.deepEqual(errors, []);
   console.log("OK Activación por invitación simulada y limpieza de la URL");
 } catch (e) {
-  console.error(e.message.slice(0, 500), errors);
+  console.error(
+    e.message.slice(0, 500).replace(/[a-f0-9]{64}/g, "<token>"),
+    errors,
+  );
   if (page && !page.isClosed())
     console.error((await page.locator("body").innerText()).slice(0, 500));
   process.exitCode = 1;

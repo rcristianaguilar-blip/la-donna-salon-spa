@@ -49,3 +49,12 @@ if (auth.ok) {
     s.site_url ?? "no visible",
   );
 }
+
+const linkTest = await rpc("guest", { action: "view", token: "0".repeat(64) });
+assert.ok([401, 403].includes(linkTest.status));
+assert.equal((await linkTest.json()).message, "LD_LINK");
+const denied = await call("/rest/v1/booking_links?select=booking_id&limit=0");
+assert.ok([401, 403, 404].includes(denied.status));
+console.log(
+  "OK Enlace no válido y acceso a la tabla privada de enlaces rechazados",
+);

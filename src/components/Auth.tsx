@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { supabase, redirect } from "../lib/repository";
-import { enableGoogle } from "../lib/public-config";
-type Mode = "login" | "create" | "forgot" | "set";
+
+type Mode = "login" | "forgot" | "set";
 export function Auth({
   activate = false,
   onReady,
@@ -23,7 +23,7 @@ export function Auth({
   }
   const titles = {
     login: "Iniciar sesión",
-    create: "Crear cuenta",
+
     forgot: "Recuperar acceso",
     set: "Establecer contraseña",
   };
@@ -48,20 +48,6 @@ export function Auth({
       if (mode === "set") {
         const r = await supabase.auth.updateUser({ password: pass });
         if (r.error) throw r.error;
-      } else if (mode === "create") {
-        const r = await supabase.auth.signUp({
-          email: email.trim(),
-          password: pass,
-          options: { emailRedirectTo: redirect() },
-        });
-        if (r.error) throw r.error;
-        if (!r.data.session) {
-          choose("login");
-          setNotice(
-            "Confirma tu correo y vuelve a esta pantalla para iniciar sesión.",
-          );
-          return;
-        }
       } else {
         const r = await supabase.auth.signInWithPassword({
           email: email.trim(),
@@ -75,19 +61,17 @@ export function Auth({
     } catch (err) {
       const code = (err as { code?: string }).code;
       setNotice(
-        code === "email_address_not_authorized"
-          ? "El registro por correo todavía está limitado al equipo del salón."
-          : code === "over_email_send_rate_limit"
-            ? "Se alcanzó el límite temporal de correos. Inténtalo más tarde."
-            : code === "invalid_credentials"
-              ? "Correo o contraseña incorrectos."
-              : code === "email_not_confirmed"
-                ? "Confirma tu correo antes de iniciar sesión."
-                : code === "weak_password"
-                  ? "Usa una contraseña más segura."
-                  : mode === "set"
-                    ? "El enlace no está vigente. Solicita otro enlace."
-                    : "No se pudo completar la solicitud. Revisa tu cuenta y la disponibilidad del servicio de correo.",
+        code === "over_email_send_rate_limit"
+          ? "Se alcanzó el límite temporal de correos. Inténtalo más tarde."
+          : code === "invalid_credentials"
+            ? "Correo o contraseña incorrectos."
+            : code === "email_not_confirmed"
+              ? "Confirma tu correo antes de iniciar sesión."
+              : code === "weak_password"
+                ? "Usa una contraseña más segura."
+                : mode === "set"
+                  ? "El enlace no está vigente. Solicita otro enlace."
+                  : "No se pudo completar la solicitud. Revisa tu cuenta y la disponibilidad del servicio de correo.",
       );
     } finally {
       setBusy(false);
@@ -99,7 +83,7 @@ export function Auth({
       <p className="muted">
         {mode === "set"
           ? "Define una contraseña privada de al menos 12 caracteres."
-          : "Tu cuenta protege el acceso a tus citas."}
+          : "Acceso exclusivo para la administración del salón."}
       </p>
       <form onSubmit={submit}>
         {mode !== "set" && (
@@ -163,25 +147,9 @@ export function Auth({
               : titles[mode]}
         </button>
       </form>
-      {mode === "login" && enableGoogle && (
-        <button
-          className="edit"
-          onClick={() =>
-            supabase.auth.signInWithOAuth({
-              provider: "google",
-              options: { redirectTo: redirect() },
-            })
-          }
-        >
-          Acceder con Google
-        </button>
-      )}
-      {mode !== "set" && (
-        <button
-          className="edit"
-          onClick={() => choose(mode === "login" ? "create" : "login")}
-        >
-          {mode === "login" ? "Crear cuenta" : "Ya tengo una cuenta"}
+      {mode === "forgot" && (
+        <button className="edit" onClick={() => choose("login")}>
+          Volver al inicio de sesión
         </button>
       )}
       {(mode === "login" || mode === "set") && (

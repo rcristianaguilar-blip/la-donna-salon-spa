@@ -13,6 +13,7 @@
     "typecheck": "tsc --noEmit",
     "preview": "node scripts/preview.mjs",
     "pages": "node scripts/preview.mjs --pages",
+    "test:guest": "node tests/guest.mjs",
     "test:db": "node tests/db.mjs",
     "test:mobile": "node tests/mobile.mjs",
     "test:public": "node tests/public.mjs"

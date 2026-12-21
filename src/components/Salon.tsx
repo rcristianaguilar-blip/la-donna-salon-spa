@@ -10,7 +10,7 @@ import {
 } from "../lib/agenda";
 import { CatalogContext, example } from "./Catalog";
 import { Auth } from "./Auth";
-import { Reservations } from "./Reservations";
+import { PrivateLink, PrivateReservation } from "./PrivateReservation";
 import { Admin } from "./Admin";
 import {
   supabase,
@@ -19,7 +19,7 @@ import {
   rpc,
   getCatalog,
   normalizedPhone,
-  mapped,
+  saveGuest,
   explain,
   type Account,
   type Booking,
@@ -74,6 +74,7 @@ export default function Salon() {
   const [client, setClient] = useState<Client>(blank);
   const [catalog, setCatalog] = useState<Catalog>();
   const [network, setNetwork] = useState(false);
+  const [token, setToken] = useState("");
   const [uid, setUid] = useState("");
   const [activation, setActivation] = useState(false);
   const [account, setAccount] = useState<Account>();
@@ -104,14 +105,34 @@ export default function Salon() {
   const service = services.find((s) => s.id === serviceId);
   const step = progress[screen];
   const privileged = manager && account?.admin;
-  const needAuth = ["bookings", "admin", "client", "review"].includes(screen);
+  const needAuth = screen === "admin";
   useEffect(() => {
     const timer = window.setInterval(
       () => setNow(currentMoment(hours.zone)),
       15000,
     );
-    if (setupPassword || expiredLink) {
+    const openLink = () => {
+      const hash = window.location.hash;
+      if (!hash.startsWith("#reserva=")) return;
+      const value = hash.slice("#reserva=".length);
+      window.history.replaceState(
+        window.history.state,
+        "",
+        window.location.pathname + window.location.search,
+      );
+      setManager(false);
+      setEditing(undefined);
+      setConfirmed(undefined);
+      setClient(blank);
       setScreen("bookings");
+      const valid = /^[a-f0-9]{64}$/.test(value);
+      setToken(valid ? value : "");
+      setMessage(valid ? "" : "El enlace de reserva no es válido.");
+    };
+    openLink();
+    window.addEventListener("hashchange", openLink);
+    if (setupPassword || expiredLink) {
+      setScreen("admin");
       setActivation(setupPassword && !expiredLink);
       if (expiredLink)
         setMessage("El enlace venció o ya se usó. Solicita otro enlace.");
@@ -120,7 +141,7 @@ export default function Salon() {
       setUid(session?.user.id ?? "");
       if (event === "PASSWORD_RECOVERY") {
         setActivation(true);
-        setScreen("bookings");
+        setScreen("admin");
       }
       if (event === "SIGNED_OUT") {
         setEditing(undefined);
@@ -138,6 +159,7 @@ export default function Salon() {
     });
     return () => {
       data.subscription.unsubscribe();
+      window.removeEventListener("hashchange", openLink);
       clearInterval(timer);
     };
   }, []);
@@ -164,7 +186,6 @@ export default function Salon() {
         .then((info) => {
           if (!active) return;
           setAccount(info);
-          if (info.profile) setClient((c) => (c.name ? c : info.profile!));
         })
         .catch((e) => {
           if (active) setMessage(explain(e));
@@ -213,8 +234,9 @@ export default function Salon() {
   ) {
     setEditing(undefined);
     setConfirmed(undefined);
+    setToken("");
     setManager(false);
-    setClient(account?.profile ?? blank);
+    setClient(blank);
     setServiceId(id);
     setStaffId(professional);
     setDate("");
@@ -234,6 +256,10 @@ export default function Salon() {
     go("service");
   }
   function back() {
+    if (screen === "done" && token) {
+      go("bookings");
+      return;
+    }
     if (screen === "service" && editing) {
       go(privileged ? "admin" : "bookings");
       setEditing(undefined);
@@ -256,33 +282,41 @@ export default function Salon() {
     price: service?.price ?? null,
   };
   async function confirm() {
-    if (busy.current || !service || !person || time === null || !uid) return;
+    if (busy.current || !service || !person || time === null) return;
+    if (editing && (manager ? !privileged : !token)) {
+      go(manager ? "admin" : "bookings");
+      return;
+    }
     busy.current = true;
     setSaving(true);
     try {
-      const entry = mapped(
-        await rpc<RecordRow>("book", {
-          id: editing?.id,
-          revision: editing?.revision,
-          staff: person.id,
-          service: serviceId,
-          day: date,
-          time,
-          duration: service.duration,
-          price: service.price ?? null,
-          name: client.name,
-          phone: normalizedPhone(client.phone),
-        }),
-      );
-      setEditing(undefined);
-      setConfirmed(entry);
-      if (privileged) {
+      const data = {
+        revision: editing?.revision,
+        staff: person.id,
+        service: serviceId,
+        day: date,
+        time,
+        duration: service.duration,
+        price: service.price ?? null,
+        name: client.name,
+        phone: normalizedPhone(client.phone),
+      };
+      if (privileged && editing) {
+        await rpc<RecordRow>("book", { ...data, id: editing.id });
+        setEditing(undefined);
         go("admin");
         setMessage("Se guardó la reprogramación.");
         setManager(false);
-        setClient(account?.profile ?? blank);
+        setClient(blank);
       } else {
-        setAccount((old) => old && { ...old, profile: entry.client });
+        const { entry, key } = await saveGuest(
+          data,
+          editing ? token : undefined,
+        );
+        setToken(key);
+        setEditing(undefined);
+        setConfirmed(entry);
+        setClient(entry.client);
         reveal("done", "¡Reserva guardada!");
       }
     } catch (e) {
@@ -297,7 +331,11 @@ export default function Salon() {
         go("service");
         reload();
       }
-      if (["LD_STALE", "LD_NOTICE", "LD_FORBIDDEN"].includes(err.message)) {
+      if (
+        ["LD_STALE", "LD_NOTICE", "LD_FORBIDDEN", "LD_LINK"].includes(
+          err.message,
+        )
+      ) {
         setEditing(undefined);
         go(privileged ? "admin" : "bookings");
       }
@@ -329,7 +367,7 @@ export default function Salon() {
           reservations={() => {
             setEditing(undefined);
             setManager(false);
-            setClient(account?.profile ?? blank);
+            setClient(blank);
             go("bookings");
           }}
           search={() => book("", professionals[0]?.id, true)}
@@ -348,12 +386,16 @@ export default function Salon() {
               <button
                 onClick={back}
                 aria-label={
-                  step || screen === "admin" ? "Volver" : "Volver al inicio"
+                  step || screen === "admin" || screen === "done"
+                    ? "Volver"
+                    : "Volver al inicio"
                 }
                 className="back"
               >
                 <ChevronLeft size={20} />
-                {step || screen === "admin" ? "Volver" : "Inicio"}
+                {step || screen === "admin" || screen === "done"
+                  ? "Volver"
+                  : "Inicio"}
               </button>
               {step > 0 && (
                 <>
@@ -471,7 +513,8 @@ export default function Salon() {
                     staff={person}
                     service={service}
                     onValid={onValid}
-                    editId={editing?.id}
+                    editId={privileged ? editing?.id : undefined}
+                    token={editing && !privileged ? token : undefined}
                     date={date}
                     time={time}
                     onTime={setTime}
@@ -504,28 +547,46 @@ export default function Salon() {
                     )}
                   </>
                 )}
-                {screen === "done" && confirmed && (
-                  <Receipt
-                    booking={confirmed}
-                    client={client}
-                    edit={() => modify(confirmed)}
+                {screen === "done" && confirmed && token && (
+                  <>
+                    <Receipt
+                      booking={confirmed}
+                      client={client}
+                      edit={() => modify(confirmed)}
+                      link={<PrivateLink token={token} />}
+                    />
+                    <button className="edit" onClick={() => go("bookings")}>
+                      Consultar mi reserva
+                    </button>
+                  </>
+                )}
+                {screen === "bookings" && (
+                  <PrivateReservation
+                    key={token}
+                    token={token}
+                    open={(value) => {
+                      setMessage("");
+                      setConfirmed(undefined);
+                      setClient(blank);
+                      setToken(value);
+                    }}
+                    edit={(a) => modify(a)}
+                    admin={() => {
+                      setToken("");
+                      setClient(blank);
+                      setConfirmed(undefined);
+                      go("admin");
+                    }}
                   />
                 )}
-                {screen === "bookings" && account && (
+                {screen === "admin" && account && !account.admin && (
                   <>
-                    <h1 className="step-title">Mis reservas</h1>
-                    {account.admin && (
-                      <button
-                        className="primary mb-4"
-                        onClick={() => go("admin")}
-                      >
-                        Administración
-                      </button>
-                    )}
+                    <p role="alert" className="notice">
+                      Esta cuenta no tiene acceso a la administración.
+                    </p>
                     <button className="edit" onClick={signOut}>
                       Cerrar sesión
                     </button>
-                    <Reservations edit={(a) => modify(a)} />
                   </>
                 )}
                 {screen === "admin" && account?.admin && (

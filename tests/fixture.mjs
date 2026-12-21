@@ -37,7 +37,7 @@ const rpc = async (user, name, data) =>
     )
   )[0].x;
 export { pool, a, b, admin, as, sql, rpc };
-export async function prepare() {
+export async function prepare(beforeGuest) {
   if (
     (
       await sql(
@@ -55,6 +55,8 @@ export async function prepare() {
       id + "@example.invalid",
     ]);
   for (const file of readdirSync("supabase/migrations").sort()) {
+    if (beforeGuest && file.endsWith("_ld_guest_links.sql"))
+      await beforeGuest();
     console.log(file);
     await sql(readFileSync("supabase/migrations/" + file, "utf8"));
   }

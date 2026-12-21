@@ -102,7 +102,11 @@ export function mapped(b: RecordRow): Booking {
   };
 }
 export const messages: Record<string, string> = {
-  LD_AUTH: "Verifica tu correo e inicia sesión para reservar.",
+  LD_AUTH: "Inicia sesión con la cuenta del salón.",
+  LD_LINK:
+    "El enlace ya venció o no es válido. Revisa el enlace que guardaste.",
+  LD_LIMIT:
+    "Hay varias solicitudes seguidas. Espera un minuto antes de volver a intentar.",
   LD_TAKEN: "Ese horario ya no está disponible. Elige otra hora.",
   LD_STALE: "La reserva cambió. Actualiza la lista y vuelve a intentarlo.",
   LD_FORBIDDEN: "No tienes permiso para realizar esta operación.",
@@ -146,6 +150,41 @@ export const week = (
   service: string,
   day: string,
   id?: string,
-) => rpc<Slot[]>("slots", { staff, service, day, id });
+  token?: string,
+) =>
+  rpc<Slot[]>("slots", {
+    staff,
+    service,
+    day,
+    id: token ? undefined : id,
+    token,
+  });
 export const normalizedPhone = (phone: string) =>
   phone.replace(/[\s()-]/g, "").replace(/^\+51/, "");
+
+const validKey = /^[a-f0-9]{64}$/;
+export function privateURL(key: string) {
+  if (!validKey.test(key)) throw Error("LD_LINK");
+  return siteUrl + "#reserva=" + key;
+}
+export function parseLink(input: string) {
+  const value = input.trim();
+  const prefix = siteUrl + "#reserva=";
+  if (!value.startsWith(prefix)) return "";
+  const key = value.slice(prefix.length);
+  return validKey.test(key) ? key : "";
+}
+export const readGuest = async (token: string) =>
+  mapped(await rpc<RecordRow>("guest", { action: "view", token }));
+export const cancelGuest = async (token: string, revision: number) =>
+  mapped(await rpc<RecordRow>("guest", { action: "cancel", token, revision }));
+export async function saveGuest(data: object, token?: string) {
+  const result = await rpc<RecordRow & { token?: string }>("guest", {
+    ...data,
+    action: token ? "move" : "create",
+    token,
+  });
+  const key = token || result.token;
+  if (!key || !validKey.test(key)) throw Error("LD_LINK");
+  return { entry: mapped(result), key };
+}

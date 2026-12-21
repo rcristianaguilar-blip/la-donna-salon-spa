@@ -1,5 +1,5 @@
 import { Check, Pencil, UserRound, Smartphone } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useState, type ReactNode, type FormEvent } from "react";
 import {
   clock,
   displayDate,
@@ -172,7 +172,12 @@ export function Ticket({ booking: b, client, edit }: TicketProps) {
   );
 }
 
-export function Receipt({ booking, client, edit }: TicketProps) {
+export function Receipt({
+  booking,
+  client,
+  edit,
+  link,
+}: TicketProps & { link?: ReactNode }) {
   return (
     <div className="receipt">
       <div className="success">
@@ -184,6 +189,7 @@ export function Receipt({ booking, client, edit }: TicketProps) {
           ? "Tu cita está confirmada."
           : "Tu solicitud está pendiente de confirmación."}
       </p>
+      {link}
       <Ticket booking={booking} edit={edit} />
     </div>
   );
